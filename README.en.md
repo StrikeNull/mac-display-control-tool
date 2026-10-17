@@ -234,6 +234,15 @@ HDR state, or display combination did not accept the 10-bit request.
     └── run.sh
 ```
 
+## Local Display Script Configuration
+
+The `restore-dual.sh` and `main-only-dangerous.sh` scripts read display IDs from
+`PRIMARY_DISPLAY_ID` and `SECONDARY_DISPLAY_ID`. Obtain the IDs with
+`displayplacer list`. Override `PRIMARY_DISPLAY_MODE` and
+`SECONDARY_DISPLAY_MODE` to configure the full mode strings; the defaults are
+1920×1080 at 60 Hz with the secondary screen to the right. Missing required IDs
+cause the scripts to exit before changing any displays. Keep local IDs out of Git.
+
 ## Known Limitations
 
 - The app is tailored for local macOS display experiments. It uses ad-hoc

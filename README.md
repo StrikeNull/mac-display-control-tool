@@ -243,6 +243,18 @@ ToDesk、Moonlight 等远程桌面工具可能影响 macOS 的显示器枚举和
     └── run.sh
 ```
 
+## 本地显示器脚本配置
+
+`scripts/restore-dual.sh` 和 `scripts/main-only-dangerous.sh` 使用环境变量读取显示器 ID，不包含个人设备 UUID。先运行 `displayplacer list`，再设置本机变量：
+
+```zsh
+export PRIMARY_DISPLAY_ID='<primary-display-id>'
+export SECONDARY_DISPLAY_ID='<secondary-display-id>'
+./scripts/restore-dual.sh
+```
+
+默认模式是 1920×1080、60 Hz、双屏横向排列。可使用 `PRIMARY_DISPLAY_MODE` 和 `SECONDARY_DISPLAY_MODE` 覆盖完整模式参数；请根据自己的屏幕调整。未配置所需 ID 时脚本会退出，不执行显示器变更。
+
 ## 已知限制
 
 - 当前项目主要用于个人 macOS 多屏实验，App 使用 ad-hoc 签名，但还不是 Developer ID
