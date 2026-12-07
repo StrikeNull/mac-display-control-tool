@@ -17,6 +17,8 @@ export CLANG_MODULE_CACHE_PATH="$MODULE_CACHE"
 swiftc \
   -swift-version 5 \
   -target arm64-apple-macos13.0 \
+  "$SCRIPT_DIR/Sources/DisplayBar/DisplaySupport.swift" \
+  "$SCRIPT_DIR/Sources/DisplayBar/DisplayPreset.swift" \
   "$SCRIPT_DIR/Sources/DisplayBar/main.swift" \
   -F /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks \
   -framework AppKit \
@@ -52,8 +54,9 @@ if [[ -x "/opt/homebrew/bin/displayplacer" ]]; then
   cp "/opt/homebrew/bin/displayplacer" "$RESOURCES_DIR/displayplacer"
 elif [[ -x "/usr/local/bin/displayplacer" ]]; then
   cp "/usr/local/bin/displayplacer" "$RESOURCES_DIR/displayplacer"
-elif [[ -x "$SCRIPT_DIR/../bin/displayplacer-patched" ]]; then
-  cp "$SCRIPT_DIR/../bin/displayplacer-patched" "$RESOURCES_DIR/displayplacer"
+elif [[ ! -x "$RESOURCES_DIR/displayplacer" ]]; then
+  echo "Original displayplacer is required to build DisplayBar. Install it with brew install displayplacer." >&2
+  exit 1
 fi
 if [[ -x "$RESOURCES_DIR/displayplacer" ]]; then
   chmod +x "$RESOURCES_DIR/displayplacer"

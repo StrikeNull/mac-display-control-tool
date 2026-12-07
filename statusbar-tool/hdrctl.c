@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 extern bool CoreDisplay_Display_SupportsHDRMode(CGDirectDisplayID display);
 extern bool CoreDisplay_Display_IsHDRModeEnabled(CGDirectDisplayID display);
@@ -43,13 +44,29 @@ int main(int argc, char **argv) {
         bool skySupports = SLSDisplaySupportsHDRMode(display);
         bool before = CoreDisplay_Display_IsHDRModeEnabled(display);
         bool skyBefore = SLSDisplayIsHDRModeEnabled(display);
-        bool ok = true;
-        bool skyOk = true;
+        bool ok = false;
+        bool skyOk = false;
+        bool coreAttempted = false;
+        bool skyAttempted = false;
 
         if (change) {
-            ok = CoreDisplay_Display_SetHDRModeEnabled(display, target);
-            if (!ok || CoreDisplay_Display_IsHDRModeEnabled(display) != target) {
+            if (supports) {
+                coreAttempted = true;
+                ok = CoreDisplay_Display_SetHDRModeEnabled(display, target);
+            }
+            usleep(150000);
+            if (skySupports && (!supports || CoreDisplay_Display_IsHDRModeEnabled(display) != target ||
+                                SLSDisplayIsHDRModeEnabled(display) != target)) {
+                skyAttempted = true;
                 skyOk = SLSDisplaySetHDRModeEnabled(display, target);
+            }
+            // Every supported backend must agree; an unsupported backend's false
+            // return must not make an unsuccessful "off" request look successful.
+            for (int attempt = 0; attempt < 20; attempt++) {
+                bool coreMatches = !supports || CoreDisplay_Display_IsHDRModeEnabled(display) == target;
+                bool skyMatches = !skySupports || SLSDisplayIsHDRModeEnabled(display) == target;
+                if ((supports || skySupports) && coreMatches && skyMatches) break;
+                usleep(100000);
             }
         }
 
@@ -64,15 +81,16 @@ int main(int argc, char **argv) {
 
         if (change) {
             printf(" core_set:%s skylight_set:%s core_after:%s skylight_after:%s",
-                   ok ? "ok" : "failed",
-                   skyOk ? "ok" : "failed",
+                   coreAttempted ? (ok ? "ok" : "failed") : "skipped",
+                   skyAttempted ? (skyOk ? "ok" : "failed") : "skipped",
                    after ? "on" : "off",
                    skyAfter ? "on" : "off");
         }
 
         printf("\n");
 
-        if (change && after != target && skyAfter != target) {
+        if (change && (!(supports || skySupports) ||
+                       (supports && after != target) || (skySupports && skyAfter != target))) {
             failures++;
         }
     }

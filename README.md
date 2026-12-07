@@ -40,6 +40,7 @@ Developer ID 签名和 notarize。首次打开时 macOS 仍可能会拦截。如
 - 展示当前在线屏幕。
 - 内置屏幕会参与显示和模式配置，但不提供关闭/救援开启控制。
 - 通过 `displayplacer` 开启或关闭屏幕。
+- 关闭屏幕、仅主屏和仅副屏直接执行，不弹二次确认；保留至少一块开启的屏幕。
 - 对被关闭或离线的历史屏幕提供恢复入口。
 - 对消失的屏幕提供 patched `displayplacer` 救援路径。
 - 设置显示模式：
@@ -172,6 +173,23 @@ DisplayBar 可以使用 `bin/displayplacer-patched` 作为救援路径。
 真正关闭显示器属于偏高级的操作。只想临时不用某个屏幕时，黑屏遮罩通常比真实关闭显示器更安全，
 因为真实关闭可能影响排列、主副屏和窗口位置。
 
+## 默认屏幕配置
+
+面板顶部提供“保存当前配置为默认”和“恢复默认配置”。再次保存会替换上次的默认快照。
+默认配置独立保存，退出应用或重启电脑后仍然保留；不会随着普通的屏幕刷新被覆盖。
+
+快照记录所有在线屏幕和已记住的关闭/离线屏幕，包括开关、分辨率、刷新率、HiDPI、
+图形位深、HDR、旋转、主屏、镜像、位置，以及可读取的软件亮度、ICC 颜色配置和链路请求。
+ICC 数据随快照备份；原 ICC 文件被删除或修改后，可从备份恢复。
+
+恢复按稳定的屏幕 UUID 或唯一序列号匹配，并重新查找相同参数的可用模式，
+不依赖可能变化的屏幕编号或模式编号。先恢复需要开启的屏幕，再恢复其他参数和排列、镜像，
+最后检查结果。缺失的屏幕、不支持的模式或被系统拒绝的颜色/HDR 设置会列为未完成项；
+默认开启屏幕不可用时，不会关闭当前剩余的屏幕。默认配置之外的新屏幕保持当前状态。
+
+配置文件位于 `~/Library/Application Support/DisplayBar/default-displays.json`。
+部分系统参数可能无法读取或写入，保存和恢复时会明确提示；保存的链路请求不代表实际输出已采用该位深或编码。
+
 ## HDR 说明
 
 `displayplacer` 不提供 HDR 控制。DisplayBar 使用 macOS 私有显示 API：
@@ -183,14 +201,19 @@ DisplayBar 可以使用 `bin/displayplacer-patched` 作为救援路径。
 - `SLSDisplayIsHDRModeEnabled`
 - `SLSDisplaySetHDRModeEnabled`
 
-这些 API 可能随 macOS 版本变化。DisplayBar 在切换 HDR 后会再次读取状态；
-如果 macOS 读回来的状态符合请求，就认为操作成功。
+这些 API 可能随 macOS 版本变化。DisplayBar 在切换 HDR 后会等待并读取状态；
+只有支持 HDR 的接口都返回请求值，才认为操作成功，随后刷新屏幕参数。
+
+分辨率和刷新率选择会保留当前 HiDPI 状态。不兼容的分辨率会禁用并标明原因；
+需要更换刷新率的分辨率会显示目标刷新率。HiDPI 开关只有在当前分辨率和刷新率
+存在对应模式时可用。切换使用枚举来源对应的确切模式，并读回验证系统有没有回退。
 
 ## 颜色配置
 
 颜色配置通过 `profilectl` 使用公开 ColorSync API。
 
 DisplayBar 会优先读取与当前屏幕绑定的 ColorSync profile，并把当前 profile 放在下拉列表最前面。
+同名配置按文件路径分别保留；切换后验证 ColorSync 读回结果，并局部刷新颜色配置控件。
 当 ColorSync 在远程桌面或离线屏幕状态下无法返回完整设备表时，DisplayBar 会回退到系统中可用的
 显示器 ICC/ICM 文件列表。
 
@@ -200,15 +223,17 @@ DisplayBar 会优先读取与当前屏幕绑定的 ColorSync profile，并把当
 
 ## 10-bit 颜色位数
 
-DisplayBar 会同时显示图形位深和链路位深。图形位深来自 macOS 当前图形模式，
-链路位深来自 WindowServer 的 `LinkDescription.BitDepth`。
+DisplayBar 会同时显示图形位深和保存的链路配置。图形位深来自 macOS 当前图形模式，
+保存的链路配置来自匹配当前分辨率、刷新率、缩放和 HDR 状态的 WindowServer 记录。
 
 Apple Silicon 上 `displayplacer list` 可能只列出 `color_depth:8`，但底层链路仍然可以是
-10-bit。DisplayBar 的颜色位数下拉会写入 connection mode 对应的链路位深，而不是只发送
-`displayplacer color_depth:10`。
+10-bit。DisplayBar 的位深请求下拉只修改现有 connection mode 记录的 `BitDepth`，
+保留原来的 HDR、色彩编码和范围参数，不创建缺少链路信息的记录。
 
-只有 macOS 读回链路位深为 `10-bit` 时，才应该认为 10-bit 链路真正生效。如果读回仍是
-`8-bit`，说明当前 macOS、线缆、刷新率、HDR 或屏幕组合没有接受 10-bit 请求。
+保存配置为 `10-bit` 仅表示位深请求已保存，不能证明实际输出链路已经采用 10-bit。
+实际输出由 macOS、线缆、刷新率、HDR 和屏幕共同协商。存在冲突的历史记录时显示未知。
+备份存放在 `~/Library/Preferences/ByHost/DisplayBarBackups/`，旧的
+`DisplayBarBackup.plist` 文件不参与读取或修改。
 
 ## 远程桌面注意事项
 

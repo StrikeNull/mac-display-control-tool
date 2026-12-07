@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static const char *cstring(CFStringRef string, char *buffer, size_t size) {
     if (!string) return "";
@@ -115,9 +116,33 @@ static void list_profiles(const char *displayIdentifier) {
     CFRelease(uuid);
 }
 
-static bool set_profile(const char *displayIdentifier, CFStringRef profileID, CFURLRef url) {
+static bool custom_profile_matches(CFUUIDRef uuid, CFURLRef expectedURL) {
+    CFDictionaryRef info = ColorSyncDeviceCopyDeviceInfo(kColorSyncDisplayDeviceClass, uuid);
+    if (!info) return false;
+    CFTypeRef custom = CFDictionaryGetValue(info, kColorSyncCustomProfiles);
+    CFTypeRef factory = CFDictionaryGetValue(info, kColorSyncFactoryProfiles);
+    CFTypeRef defaultID = factory && CFGetTypeID(factory) == CFDictionaryGetTypeID()
+        ? CFDictionaryGetValue((CFDictionaryRef)factory, kColorSyncDeviceDefaultProfileID) : NULL;
+    CFTypeRef actual = NULL;
+    if (custom && CFGetTypeID(custom) == CFDictionaryGetTypeID()) {
+        // DeviceDefaultProfileID is a setter shortcut. ColorSync normally expands
+        // it to the factory's registered default profile ID (e.g. "1" or "HDMI HD")
+        // in CopyDeviceInfo. Prefer that resolved key, including an explicit null.
+        if (defaultID && CFGetTypeID(defaultID) == CFStringGetTypeID()) {
+            actual = CFDictionaryGetValue((CFDictionaryRef)custom, defaultID);
+        }
+        if (!actual) {
+            actual = CFDictionaryGetValue((CFDictionaryRef)custom, kColorSyncDeviceDefaultProfileID);
+        }
+    }
+    bool matches = expectedURL ? (actual && CFEqual(actual, expectedURL)) : (!actual || actual == kCFNull);
+    CFRelease(info);
+    return matches;
+}
+
+static int set_profile(const char *displayIdentifier, CFStringRef profileID, CFURLRef url) {
     CFUUIDRef uuid = create_uuid_from_identifier(displayIdentifier);
-    if (!uuid) return false;
+    if (!uuid) return 1;
 
     (void)profileID;
     const void *keys[] = { kColorSyncDeviceDefaultProfileID };
@@ -125,8 +150,15 @@ static bool set_profile(const char *displayIdentifier, CFStringRef profileID, CF
     CFDictionaryRef dict = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     bool ok = ColorSyncDeviceSetCustomProfiles(kColorSyncDisplayDeviceClass, uuid, dict);
     CFRelease(dict);
+    int status = ok ? 3 : 1;
+    if (ok) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (custom_profile_matches(uuid, url)) { status = 0; break; }
+            usleep(100000);
+        }
+    }
     CFRelease(uuid);
-    return ok;
+    return status;
 }
 
 int main(int argc, char **argv) {
@@ -146,10 +178,10 @@ int main(int argc, char **argv) {
 
     if (argc < 4) return 2;
     CFStringRef profileID = CFStringCreateWithCString(kCFAllocatorDefault, argv[3], kCFStringEncodingUTF8);
-    bool ok = false;
+    int status = 1;
 
     if (strcmp(argv[1], "reset") == 0) {
-        ok = set_profile(argv[2], profileID, NULL);
+        status = set_profile(argv[2], profileID, NULL);
     } else if (strcmp(argv[1], "set") == 0 && argc >= 5) {
         if (access(argv[4], R_OK) != 0) {
             fprintf(stderr, "profile path is not readable: %s\n", argv[4]);
@@ -158,12 +190,12 @@ int main(int argc, char **argv) {
         }
         CFStringRef path = CFStringCreateWithCString(kCFAllocatorDefault, argv[4], kCFStringEncodingUTF8);
         CFURLRef url = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, path, kCFURLPOSIXPathStyle, false);
-        ok = set_profile(argv[2], profileID, url);
+        status = set_profile(argv[2], profileID, url);
         CFRelease(url);
         CFRelease(path);
     }
 
     CFRelease(profileID);
-    printf("set:%s\n", ok ? "ok" : "failed");
-    return ok ? 0 : 1;
+    printf("set:%s\n", status == 0 ? "ok" : (status == 3 ? "unverified" : "failed"));
+    return status;
 }

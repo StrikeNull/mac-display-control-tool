@@ -169,6 +169,28 @@ path.
 Treat display disabling as an advanced action. The safest way to temporarily
 "turn off" a display is often a black overlay, not a real display disable.
 
+## Default Display Configuration
+
+The top of the popover includes **Save current configuration as default** and
+**Restore default configuration**. Saving again replaces the previous snapshot.
+The snapshot survives app restarts and reboots and is independent of the display cache.
+
+It records online and remembered disabled/offline displays: power state, resolution,
+refresh rate, HiDPI, graphics depth, HDR, rotation, primary display, mirroring, position,
+readable software brightness, ICC profiles and saved link requests. ICC data is embedded
+so profiles can be recovered if the original file is removed or changed.
+
+Restore matches stable display UUIDs or unique serial numbers and resolves fresh mode
+IDs by their attributes. Required displays are enabled before other screens are disabled.
+Missing screens, unsupported modes and rejected HDR/color changes are reported as partial
+restores. The remaining display stays enabled if the desired screen cannot be recovered;
+new displays outside the snapshot retain their current state.
+
+The snapshot is stored at
+`~/Library/Application Support/DisplayBar/default-displays.json`.
+Unreadable fields are reported at save time. Saved link requests are not measurements
+of the actual physical output.
+
 ## HDR Notes
 
 `displayplacer` does not expose HDR controls. DisplayBar uses private macOS
@@ -181,8 +203,15 @@ display APIs:
 - `SLSDisplayIsHDRModeEnabled`
 - `SLSDisplaySetHDRModeEnabled`
 
-These APIs can change between macOS releases. If macOS reports the requested
-HDR state after toggling, DisplayBar treats the operation as successful.
+These APIs can change between macOS releases. DisplayBar waits for every supported
+HDR interface to report the requested state, then refreshes display parameters.
+
+Resolution and refresh-rate choices preserve the current HiDPI state. Incompatible
+resolutions are disabled, and a required refresh-rate change is shown in the option.
+HiDPI can toggle only when a matching mode exists at the current resolution and
+refresh rate. Mode changes use the enumerating provider's exact mode and verify
+read-back so a system fallback is reported. Display disabling and main-only or
+secondary-only projection run without confirmation, retaining an active display.
 
 ## Color Profiles
 
@@ -196,20 +225,25 @@ Some displays expose generic ColorSync profile names such as `HDMI HD`; when
 that happens, DisplayBar falls back to the ICC profile description or filename
 for a clearer label.
 
+Profiles with the same name remain separate choices identified by file path.
+Changes verify ColorSync read-back and refresh the color controls locally.
+
 ## 10-bit Color Depth
 
-DisplayBar shows both graphics color depth and link color depth. Graphics depth
-comes from the current macOS graphics mode, while link depth comes from
-WindowServer `LinkDescription.BitDepth`.
+DisplayBar shows graphics depth and saved link configuration. Graphics depth
+comes from the current macOS graphics mode. Saved link configuration comes from
+WindowServer records matching the current resolution, refresh rate, scaling and HDR state.
 
 On Apple Silicon, `displayplacer list` may expose only `color_depth:8` even when
-the underlying link can run at 10-bit. DisplayBar's color-depth selector writes
-the connection-mode link depth instead of only sending `displayplacer
-color_depth:10`.
+the underlying link can run at 10-bit. DisplayBar's depth-request selector changes
+only `BitDepth` in an existing connection-mode record, preserving HDR, pixel
+encoding and range. It does not invent missing link records.
 
-10-bit should be considered active only if macOS reads back a `10-bit` link
-depth. If it still reads back `8-bit`, the current macOS, cable, refresh rate,
-HDR state, or display combination did not accept the 10-bit request.
+A saved 10-bit request does not prove the physical output link uses 10-bit.
+macOS negotiates the actual output with the cable, refresh rate, HDR state and
+display. Conflicting saved records show as unknown. Backups live in
+`~/Library/Preferences/ByHost/DisplayBarBackups/`; legacy `DisplayBarBackup.plist`
+files are excluded from reads and writes.
 
 ## Repository Layout
 
